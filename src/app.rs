@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
@@ -33,6 +34,8 @@ const LEAVE_SIGNAL: Signal = Signal::Word(-65533);
 const JOIN_SIGNAL: Signal = Signal::Word(-65534);
 const ENCRYPT_SIGNAL: Signal = Signal::Word(-65535);
 const ALL_CHANNELS_SIGNAL: Signal = Signal::Word(-65536);
+
+const MAX_LINE_AMOUNT: usize = 5;
 
 #[derive(Debug, Clone)]
 enum StatusBar {
@@ -94,8 +97,10 @@ pub struct App {
     status_bar: StatusBar,
     active_channels: IndexSet<Option<Signal>>,
     transmissions: Channels<Vec<Transmission>>,
-    message_scroll: Channels<usize>,
-    message_scroll_max: Channels<usize>,
+    message_scroll_y: Channels<usize>,
+    message_scroll_y_max: Channels<usize>,
+    message_scroll_x: Channels<usize>,
+    expand_messages: Channels<bool>,
     channel_index: usize,
     channel: Option<Signal>,
     currently_selected: Selected,
@@ -126,8 +131,10 @@ impl App {
             status_bar: StatusBar::Nothing,
             active_channels: IndexSet::from([None]),
             transmissions: Channels::new(),
-            message_scroll: Channels::new(),
-            message_scroll_max: Channels::new(),
+            message_scroll_x: Channels::new(),
+            message_scroll_y_max: Channels::new(),
+            message_scroll_y: Channels::new(),
+            expand_messages: Channels::new(),
             dictionary_scroll_max: 0,
             channel: None,
             channel_index: 0,
@@ -432,26 +439,44 @@ impl App {
     }
 
     fn handle_event_chat_box(&mut self, event: CrosstermEvent) -> color_eyre::Result<()> {
-        let message_scroll = *self.message_scroll.at(self.channel);
-        let message_scroll_max = *self.message_scroll_max.at(self.channel);
+        let message_scroll = *self.message_scroll_y.at(self.channel);
+        let message_scroll_max = *self.message_scroll_y_max.at(self.channel);
         match event {
             CrosstermEvent::Key(key) if key.is_press() || key.is_repeat() => match key.code {
                 KeyCode::Up => {
-                    self.message_scroll
+                    self.message_scroll_y
                         .set(self.channel, message_scroll.saturating_sub(1));
                 }
                 KeyCode::Down => {
-                    self.message_scroll
+                    self.message_scroll_y
                         .set(self.channel, message_scroll_max.min(message_scroll + 1));
                 }
-                KeyCode::Left => {
+                KeyCode::Left if key.modifiers.contains(KeyModifiers::SHIFT) => {
                     self.channel_index = self.channel_index.saturating_sub(1);
                     self.channel = *(self.active_channels.get_index(self.channel_index).unwrap());
                 }
-                KeyCode::Right => {
+                KeyCode::Right if key.modifiers.contains(KeyModifiers::SHIFT) => {
                     self.channel_index =
                         (self.active_channels.len() - 1).min(self.channel_index + 1);
                     self.channel = *(self.active_channels.get_index(self.channel_index).unwrap());
+                }
+                KeyCode::Left => {
+                    *self.message_scroll_x.at_mut(self.channel) =
+                        self.message_scroll_x.at(self.channel).saturating_sub(1);
+                }
+                KeyCode::Right => {
+                    *self.message_scroll_x.at_mut(self.channel) += 1;
+                }
+                KeyCode::Char('e') => {
+                    *self.expand_messages.at_mut(self.channel) =
+                        !self.expand_messages.at(self.channel);
+                    self.update_message_scroll_max();
+
+                    if *self.expand_messages.at(self.channel) {
+                        self.status_bar = StatusBar::Ok("Expanding messages on!".to_owned());
+                    } else {
+                        self.status_bar = StatusBar::Ok("Expanding messages off!".to_owned());
+                    }
                 }
                 KeyCode::Char('i') => self.currently_selected = Selected::InputBox,
                 KeyCode::Char('c') => self.currently_selected = Selected::CallSignBox,
@@ -572,12 +597,19 @@ impl App {
     }
 
     fn update_message_scroll_max(&mut self) {
-        self.message_scroll_max.set(
+        self.message_scroll_y_max.set(
             self.channel,
             self.transmissions
                 .at(self.channel)
                 .iter()
-                .map(|t| self.dictionary.format_signals(t.message()).lines().count())
+                .map(|t| {
+                    let lines = self.dictionary.format_signals(t.message()).lines().count();
+                    if *self.expand_messages.at(self.channel) {
+                        lines
+                    } else {
+                        lines.min(MAX_LINE_AMOUNT)
+                    }
+                })
                 .sum(),
         );
     }
@@ -608,8 +640,8 @@ impl App {
         let default_style = Style::new().dark_gray();
         let selected_style = Style::new().white();
 
-        let message_scroll = *self.message_scroll.at(self.channel);
-        let message_scroll_max = *self.message_scroll_max.at(self.channel);
+        let message_scroll = *self.message_scroll_y.at(self.channel);
+        let message_scroll_max = *self.message_scroll_y_max.at(self.channel);
 
         let mut signals: Vec<_> = self.dictionary.signals.left_values().copied().collect();
         signals.sort_by(|a, b| b.cmp(a));
@@ -747,11 +779,16 @@ impl App {
             .map(|t| self.dictionary.format_signals(t.message()))
             .collect();
 
-        let message_layout = Layout::vertical(
-            messages
-                .iter()
-                .map(|s| Constraint::Max(s.lines().count() as u16)),
-        );
+        let message_layout = Layout::vertical(messages.iter().map(|s| {
+            Constraint::Max({
+                let lines = s.lines().count();
+                if *self.expand_messages.at(self.channel) {
+                    lines as u16
+                } else {
+                    lines.min(MAX_LINE_AMOUNT) as u16
+                }
+            })
+        }));
 
         let messages_area = Rect {
             y: message_area.y + 1,
@@ -788,9 +825,23 @@ impl App {
             ]);
             let [_, id_area, sender_area, content_area] = rect.layout(&layout);
 
-            let message = Paragraph::new(message.as_str())
-                .white()
-                .scroll((scroll_amount, 0));
+            let message_lines = if !*self.expand_messages.at(self.channel)
+                && message.lines().count() > MAX_LINE_AMOUNT
+            {
+                let mut msg = message
+                    .lines()
+                    .take(MAX_LINE_AMOUNT)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                msg.push_str(" |...");
+                Cow::Owned(msg)
+            } else {
+                Cow::Borrowed(message)
+            };
+            let message = Paragraph::new(message_lines.as_str()).white().scroll((
+                scroll_amount,
+                (*self.message_scroll_x.at(self.channel)) as u16,
+            ));
 
             frame.render_widget(message, content_area);
 

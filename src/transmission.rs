@@ -1,5 +1,13 @@
 use ratatui::{palette::Hsl, style::Color};
 
+// const NEGATIVE_SIGNAL: Signal = Signal::Word(-1);
+// const SEPERATOR_SIGNAL: Signal = Signal::Word(-3);
+// const POINT_SIGNAL: Signal = Signal::Word(-10);
+// const OPENING_SIGNAL: Signal = Signal::Word(-14);
+// const CLOSING_SIGNAL: Signal = Signal::Word(-15);
+// const DOT_SIGNAL: Signal = Signal::Word(-52);
+// const DRAWING_SIGNAL: Signal = Signal::Word(-53);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Signal {
     Number(u64),
@@ -93,3 +101,25 @@ impl Transmission {
         (self.id, self.sender, self.message)
     }
 }
+
+// #[derive(Debug, Copy, Clone)]
+// struct Dot {
+//     x: i64,
+//     y: i64,
+//     z: i64,
+//     size: i64,
+//     color: i64,
+// }
+
+// #[derive(Default, Debug, Clone)]
+// struct Drawing {
+//     dots: Vec<Dot>,
+// }
+
+// impl Drawing {
+//     pub fn get_drawings(signals: &[Signal]) -> Vec<Drawing> {
+//         let mut drawings = Vec::new();
+//         let mut state = State::Nothing;
+//         for &sig in signals {}
+//     }
+// }
