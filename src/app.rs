@@ -439,6 +439,15 @@ impl App {
                     self.message_scroll
                         .set(self.channel, message_scroll_max.min(message_scroll + 1));
                 }
+                KeyCode::Left => {
+                    self.channel_index = self.channel_index.saturating_sub(1);
+                    self.channel = *(self.active_channels.get_index(self.channel_index).unwrap());
+                }
+                KeyCode::Right => {
+                    self.channel_index =
+                        (self.active_channels.len() - 1).min(self.channel_index + 1);
+                    self.channel = *(self.active_channels.get_index(self.channel_index).unwrap());
+                }
                 KeyCode::Char('i') => self.currently_selected = Selected::InputBox,
                 KeyCode::Char('c') => self.currently_selected = Selected::CallSignBox,
                 KeyCode::Char('d') => self.currently_selected = Selected::DictionaryBox,
