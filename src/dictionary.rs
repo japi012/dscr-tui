@@ -243,6 +243,10 @@ impl Dictionary {
     pub fn insert_signal(&mut self, signal: Signal, name: String, desc: Description) -> bool {
         if self.signals.contains_right(&name) {
             return false;
+        } else if name.is_empty() {
+            self.signals.remove_by_left(&signal);
+            self.descriptions.remove(&signal);
+            return true;
         } else {
             self.signals.insert(signal, name);
             self.descriptions.insert(signal, desc);

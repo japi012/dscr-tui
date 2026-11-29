@@ -501,16 +501,16 @@ impl App {
                                 let mut signals: Vec<_> =
                                     self.dictionary.signals.left_values().copied().collect();
                                 signals.sort_by(|a, b| b.cmp(a));
-                                self.dictionary_scroll = { self.dictionary.signals.len() }
-                                    .saturating_sub(self.dictionary_scroll_max)
-                                    .min(
-                                        signals
-                                            .iter()
-                                            .enumerate()
-                                            .find(|(_, sig)| sig.as_number() == signal_id)
-                                            .map(|(i, _)| i)
-                                            .unwrap_or_default(),
-                                    );
+                                let value = signals
+                                    .iter()
+                                    .enumerate()
+                                    .find(|(_, sig)| sig.as_number() == signal_id)
+                                    .map(|(i, _)| i);
+                                if let Some(value) = value {
+                                    self.dictionary_scroll = { self.dictionary.signals.len() }
+                                        .saturating_sub(self.dictionary_scroll_max)
+                                        .min(value);
+                                }
                             }
                         }
                         DictinarySelection::Signal => {
