@@ -13,11 +13,11 @@ use super::transmission::Signal;
 )]
 #[repr(u8)]
 enum FormatMode {
-    #[default]
     NoSpace = 0,
-    Space,
-    Line,
-    TwoLinen,
+    #[default]
+    Space = 1,
+    Line = 2,
+    TwoLinen = 3,
 }
 
 impl FormatMode {
@@ -49,7 +49,7 @@ struct DescDict {
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Description {
+pub struct Description {
     desc: String,
     format_mode: FormatMode,
     format_mode_after: FormatMode,
@@ -66,12 +66,6 @@ pub struct TMFDSDictionary {
     after_user_default_mode: FormatMode,
 }
 
-#[derive(Default, Debug, Clone)]
-pub struct Dictionary {
-    signals: BiHashMap<Signal, String>,
-    description: HashMap<Signal, Description>,
-}
-
 #[derive(Error, Debug)]
 pub enum ParseSignalError {
     #[error("invalid signal `{0}`")]
@@ -80,6 +74,15 @@ pub enum ParseSignalError {
     NullInput,
     #[error("integer overflow")]
     IntegerOverflow,
+}
+
+#[derive(Default, Debug, Clone)]
+pub struct Dictionary {
+    pub signals: BiHashMap<Signal, String>,
+    pub descriptions: HashMap<Signal, Description>,
+    id: u64,
+    before_user_default_mode: FormatMode,
+    after_user_default_mode: FormatMode,
 }
 
 impl Dictionary {
@@ -108,7 +111,7 @@ impl Dictionary {
     }
 
     fn get_description(&self, signal: Signal) -> Option<&Description> {
-        self.description.get(&signal)
+        self.descriptions.get(&signal)
     }
 
     fn get_format_mode_before(&self, signal: Signal) -> FormatMode {
@@ -207,7 +210,7 @@ impl Dictionary {
 
     pub fn format_signals(&self, signals: &[Signal]) -> String {
         if signals.is_empty() {
-            return self.get_name(signals[0]);
+            return String::new();
         }
 
         let mut output = String::new();
@@ -236,6 +239,16 @@ impl Dictionary {
         }
         output
     }
+
+    pub fn insert_signal(&mut self, signal: Signal, name: String, desc: Description) -> bool {
+        if self.signals.contains_right(&name) {
+            return false;
+        } else {
+            self.signals.insert(signal, name);
+            self.descriptions.insert(signal, desc);
+            return true;
+        }
+    }
 }
 
 impl From<TMFDSDictionary> for Dictionary {
@@ -243,7 +256,9 @@ impl From<TMFDSDictionary> for Dictionary {
         TMFDSDictionary {
             word_dict,
             desc_dict,
-            ..
+            id,
+            before_user_default_mode,
+            after_user_default_mode,
         }: TMFDSDictionary,
     ) -> Self {
         let WordDict { keys, values } = word_dict;
@@ -258,7 +273,46 @@ impl From<TMFDSDictionary> for Dictionary {
 
         Self {
             signals,
-            description,
+            descriptions: description,
+            id,
+            before_user_default_mode,
+            after_user_default_mode,
+        }
+    }
+}
+
+impl From<Dictionary> for TMFDSDictionary {
+    fn from(
+        Dictionary {
+            signals,
+            descriptions: description,
+            id,
+            before_user_default_mode,
+            after_user_default_mode,
+        }: Dictionary,
+    ) -> Self {
+        let mut keys = Vec::new();
+        let mut values = Vec::new();
+        for (signal, name) in signals.into_iter() {
+            keys.push(signal.as_number());
+            values.push(name);
+        }
+        let word_dict = WordDict { keys, values };
+
+        let mut keys = Vec::new();
+        let mut values = Vec::new();
+        for (signal, desc) in description.into_iter() {
+            keys.push(signal.as_number());
+            values.push(desc);
+        }
+        let desc_dict = DescDict { keys, values };
+
+        TMFDSDictionary {
+            word_dict,
+            desc_dict,
+            id,
+            before_user_default_mode,
+            after_user_default_mode,
         }
     }
 }

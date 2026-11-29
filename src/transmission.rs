@@ -88,4 +88,8 @@ impl Transmission {
     pub fn message(&self) -> &[Signal] {
         &self.message
     }
+
+    pub fn parts(self) -> (TransmissionId, CallSign, Box<[Signal]>) {
+        (self.id, self.sender, self.message)
+    }
 }
