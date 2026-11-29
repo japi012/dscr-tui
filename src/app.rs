@@ -143,6 +143,11 @@ impl App {
     }
 
     pub fn save_dictionary(self) -> color_eyre::Result<()> {
+        if self.dictionary_path.is_empty() {
+            // TODO: ask the user to provide a path
+            return Ok(());
+        }
+
         let mut dictionary_file = File::create(&self.dictionary_path)?;
 
         let string_dictionary =
